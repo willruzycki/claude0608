@@ -7,7 +7,7 @@
 
 import { getFixture } from './fixtures.js';
 
-const cache = new Map(); // ticker -> Promise<payload>
+const cache = new Map(); // ticker|mode -> Promise<payload>
 
 function coverageOf(holdings) {
   const sum = holdings
@@ -30,8 +30,17 @@ function fixturePayload(ticker) {
 }
 
 async function fetchHoldings(ticker) {
+  return fetchHoldingsWithOptions(ticker, {});
+}
+
+async function fetchHoldingsWithOptions(ticker, { dataMode = 'fast', refresh = false } = {}) {
   try {
-    const res = await fetch(`/api/holdings?ticker=${encodeURIComponent(ticker)}`);
+    const params = new URLSearchParams({
+      ticker,
+      mode: dataMode === 'full' ? 'full' : 'fast',
+    });
+    if (refresh) params.set('refresh', '1');
+    const res = await fetch(`/api/holdings?${params.toString()}`);
     if (res.ok) return await res.json();
     // 404 from the proxy and no local fixture -> surface the proxy error.
     if (res.status === 404 && !getFixture(ticker)) {
@@ -49,16 +58,23 @@ async function fetchHoldings(ticker) {
 }
 
 export function getHoldings(ticker) {
+  return getHoldingsWithOptions(ticker, {});
+}
+
+export function getHoldingsWithOptions(ticker, options = {}) {
   const key = String(ticker || '').toUpperCase().trim();
   if (!key) return Promise.reject(new Error('Empty ticker'));
-  if (!cache.has(key)) {
-    const p = fetchHoldings(key).catch((err) => {
-      cache.delete(key); // don't cache failures
+  const dataMode = options.dataMode === 'full' ? 'full' : 'fast';
+  const cacheKey = `${key}|${dataMode}`;
+  if (options.refresh) cache.delete(cacheKey);
+  if (!cache.has(cacheKey)) {
+    const p = fetchHoldingsWithOptions(key, options).catch((err) => {
+      cache.delete(cacheKey); // don't cache failures
       throw err;
     });
-    cache.set(key, p);
+    cache.set(cacheKey, p);
   }
-  return cache.get(key);
+  return cache.get(cacheKey);
 }
 
 export function clearCache() {

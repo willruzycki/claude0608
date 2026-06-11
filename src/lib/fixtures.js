@@ -138,10 +138,58 @@ export const FIXTURES = {
     { ticker: 'XOM', name: 'Exxon Mobil Corp', weight: 0.011 },
     { ticker: 'UNH', name: 'UnitedHealth Group Inc', weight: 0.01 },
   ]),
+
+  SPY: fund('SPY', 'SPDR S&P 500 ETF Trust', '2026-05-30', [
+    { ticker: 'AAPL', name: 'Apple Inc', weight: 0.071 },
+    { ticker: 'MSFT', name: 'Microsoft Corp', weight: 0.065 },
+    { ticker: 'NVDA', name: 'NVIDIA Corp', weight: 0.06 },
+    { ticker: 'AMZN', name: 'Amazon.com Inc', weight: 0.038 },
+    { ticker: 'META', name: 'Meta Platforms Inc', weight: 0.024 },
+    { ticker: 'GOOGL', name: 'Alphabet Inc Class A', weight: 0.022 },
+    { ticker: 'GOOG', name: 'Alphabet Inc Class C', weight: 0.019 },
+    { ticker: 'AVGO', name: 'Broadcom Inc', weight: 0.018 },
+    { ticker: 'BRK.B', name: 'Berkshire Hathaway Inc Class B', weight: 0.017 },
+    { ticker: 'TSLA', name: 'Tesla Inc', weight: 0.015 },
+    { ticker: 'JPM', name: 'JPMorgan Chase & Co', weight: 0.014 },
+    { ticker: 'LLY', name: 'Eli Lilly & Co', weight: 0.013 },
+    { ticker: 'V', name: 'Visa Inc', weight: 0.012 },
+    { ticker: 'XOM', name: 'Exxon Mobil Corp', weight: 0.011 },
+    { ticker: 'UNH', name: 'UnitedHealth Group Inc', weight: 0.01 },
+  ]),
+
+  QQQ: fund('QQQ', 'Invesco QQQ Trust', '2026-05-30', [
+    { ticker: 'AAPL', name: 'Apple Inc', weight: 0.086 },
+    { ticker: 'MSFT', name: 'Microsoft Corp', weight: 0.079 },
+    { ticker: 'NVDA', name: 'NVIDIA Corp', weight: 0.074 },
+    { ticker: 'AMZN', name: 'Amazon.com Inc', weight: 0.052 },
+    { ticker: 'AVGO', name: 'Broadcom Inc', weight: 0.047 },
+    { ticker: 'META', name: 'Meta Platforms Inc', weight: 0.045 },
+    { ticker: 'GOOGL', name: 'Alphabet Inc Class A', weight: 0.029 },
+    { ticker: 'GOOG', name: 'Alphabet Inc Class C', weight: 0.027 },
+    { ticker: 'TSLA', name: 'Tesla Inc', weight: 0.026 },
+    { ticker: 'COST', name: 'Costco Wholesale Corp', weight: 0.025 },
+    { ticker: 'NFLX', name: 'Netflix Inc', weight: 0.022 },
+    { ticker: 'TMUS', name: 'T-Mobile US Inc', weight: 0.019 },
+    { ticker: 'AMD', name: 'Advanced Micro Devices Inc', weight: 0.017 },
+    { ticker: 'PEP', name: 'PepsiCo Inc', weight: 0.016 },
+    { ticker: 'CSCO', name: 'Cisco Systems Inc', weight: 0.015 },
+  ]),
+
+  'BRK.B': fund('BRK.B', 'Berkshire Hathaway Inc Class B', '2026-05-30', [
+    { ticker: 'BRK.B', name: 'Berkshire Hathaway Inc Class B', weight: 1 },
+  ]),
 };
 
 export const FIXTURE_TICKERS = Object.keys(FIXTURES);
 
 export function getFixture(ticker) {
-  return FIXTURES[String(ticker || '').toUpperCase()] || null;
+  const key = String(ticker || '').toUpperCase().trim();
+  const aliases = {
+    BRK: 'BRK.B',
+    BRKB: 'BRK.B',
+    'BRK-B': 'BRK.B',
+    'BRK/B': 'BRK.B',
+    BERKSHIRE: 'BRK.B',
+  };
+  return FIXTURES[key] || FIXTURES[aliases[key]] || null;
 }

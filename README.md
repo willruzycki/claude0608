@@ -33,6 +33,61 @@ fields, caches the parsed result for 30 min (rate-limit friendly), and falls
 back to fixtures if FMP fails. Any ticker FMP covers will work — the bundled
 fixtures are only a no-key convenience.
 
+## Local offline-ish mode
+
+For personal use on this machine, run:
+
+```bash
+python3 serve_dist.py
+```
+
+That serves the built app at `http://localhost:5173` and handles
+`/api/holdings` locally. `BRK.B` is treated as a single-stock holding at 100%.
+
+## Data modes
+
+### Fast Estimate Mode
+
+Fast Estimate Mode uses the current public top-25 holdings from StockAnalysis.
+It is useful for quick comparisons, but it is incomplete by design and the app
+labels it clearly:
+
+> This is a top-25 estimate and may understate overlap/concentration.
+
+### Full Holdings Mode
+
+Full Holdings Mode tries official issuer holdings first, using adapter buckets
+for State Street/SPDR, Invesco, Vanguard, iShares/BlackRock, Schwab, and First
+Trust. The server normalizes issuer rows into:
+
+`fund_ticker`, `holding_ticker`, `holding_name`, `cusip`, `isin`, `sector`,
+`weight_pct`, `shares`, `market_value`, `as_of_date`, `source_name`,
+`source_url`, and `data_mode`.
+
+If the issuer does not expose a direct parseable holdings file, the fund is not
+silently mixed. It falls back to StockAnalysis and is marked:
+
+> Fallback: top-25 estimate.
+
+### Cache and refresh
+
+Holdings are cached in `.fmp-cache/` by ticker, mode, source, and as-of date.
+Use **Refresh holdings** in the sidebar to force a fresh fetch. Otherwise the
+app reuses cached data to avoid refetching every page load.
+
+## Coverage and matching
+
+Coverage is the percent of the fund mapped to identifiable equity holdings.
+Cash, money market rows, collateral, futures, swaps, options, and other
+non-equity/unmapped positions are excluded from overlap math and shown in the
+unmapped table when present.
+
+The calculator supports two matching modes:
+
+- **Ticker level**: GOOG and GOOGL remain separate holdings.
+- **Issuer level**: share classes such as GOOG and GOOGL are combined into one
+  Alphabet issuer bucket for overlap and concentration.
+
 ## The math (`src/lib/overlap.js`)
 
 All pure functions, all unit-tested against a hand-checked example

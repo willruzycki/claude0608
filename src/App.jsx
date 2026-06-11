@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getHoldings } from './lib/api.js';
+import { getHoldingsWithOptions } from './lib/api.js';
 import {
-  blend,
-  overlapMatrix,
-  uniqueExposureForAll,
+  blendWithOptions,
+  overlapMatrixWithOptions,
+  uniqueExposureForAllWithOptions,
   effectiveHoldings,
   concentration,
   normalizeWeights,
@@ -13,6 +13,7 @@ import SummaryCards from './components/SummaryCards.jsx';
 import UniqueExposure from './components/UniqueExposure.jsx';
 import OverlapMatrix from './components/OverlapMatrix.jsx';
 import BlendTable from './components/BlendTable.jsx';
+import UnmappedHoldings from './components/UnmappedHoldings.jsx';
 
 const DEFAULTS = ['SCHD', 'VTV', 'DGRO'];
 
@@ -21,8 +22,15 @@ export default function App() {
   const [weights, setWeights] = useState([]); // raw slider values (0-100)
   const [redundantThreshold, setRedundantThreshold] = useState(15); // %
   const [concThreshold, setConcThreshold] = useState(5); // %
+  const [dataMode, setDataMode] = useState('fast');
+  const [matchMode, setMatchMode] = useState('ticker');
   const [loadingTicker, setLoadingTicker] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+
+  async function loadTicker(ticker, mode = dataMode, refresh = false) {
+    return getHoldingsWithOptions(ticker, { dataMode: mode, refresh });
+  }
 
   async function addTicker(ticker) {
     setError('');
@@ -30,7 +38,7 @@ export default function App() {
     if (funds.length >= 5) return;
     setLoadingTicker(ticker);
     try {
-      const data = await getHoldings(ticker);
+      const data = await loadTicker(ticker);
       setFunds((prev) =>
         prev.some((f) => f.ticker === data.ticker) ? prev : [...prev, data]
       );
@@ -59,6 +67,31 @@ export default function App() {
     setWeights((prev) => prev.map(() => 50));
   }
 
+  async function reloadFunds(nextMode = dataMode, refresh = false) {
+    if (!funds.length) return;
+    setRefreshing(true);
+    setError('');
+    try {
+      const tickers = funds.map((f) => f.ticker);
+      const nextFunds = [];
+      for (const ticker of tickers) {
+        // sequential keeps API load gentle and ordering stable
+        // eslint-disable-next-line no-await-in-loop
+        nextFunds.push(await loadTicker(ticker, nextMode, refresh));
+      }
+      setFunds(nextFunds);
+    } catch (err) {
+      setError(err.message || 'Could not refresh holdings');
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  function changeDataMode(nextMode) {
+    setDataMode(nextMode);
+    reloadFunds(nextMode, false);
+  }
+
   // Load a sensible default trio once on mount.
   useEffect(() => {
     (async () => {
@@ -82,12 +115,24 @@ export default function App() {
   }, [funds]);
 
   const normWeights = useMemo(() => normalizeWeights(weights), [weights]);
+  const isEqualWeighted = useMemo(() => {
+    if (normWeights.length <= 1) return true;
+    const target = 1 / normWeights.length;
+    return normWeights.every((w) => Math.abs(w - target) < 0.005);
+  }, [normWeights]);
 
-  const blended = useMemo(() => blend(funds, weights), [funds, weights]);
-  const matrix = useMemo(() => overlapMatrix(funds), [funds]);
+  const matchOptions = useMemo(() => ({ matchMode }), [matchMode]);
+  const blended = useMemo(
+    () => blendWithOptions(funds, weights, matchOptions),
+    [funds, weights, matchOptions]
+  );
+  const matrix = useMemo(
+    () => overlapMatrixWithOptions(funds, matchOptions),
+    [funds, matchOptions]
+  );
   const uniqueRows = useMemo(
-    () => uniqueExposureForAll(funds, weights, redundantThreshold / 100),
-    [funds, weights, redundantThreshold]
+    () => uniqueExposureForAllWithOptions(funds, weights, redundantThreshold / 100, matchOptions),
+    [funds, weights, redundantThreshold, matchOptions]
   );
   const eff = useMemo(() => effectiveHoldings(blended), [blended]);
   const conc = useMemo(
@@ -101,6 +146,31 @@ export default function App() {
   }, [uniqueRows]);
 
   const hasFunds = funds.length > 0;
+  const dataSourceLabel = useMemo(() => {
+    if (!funds.length) return dataMode === 'full' ? 'Full Holdings Mode' : 'Fast Estimate Mode';
+    if (funds.some((f) => f.fallback)) return 'mixed: full + top-25 fallback';
+    if (dataMode === 'fast') return 'Top-25 estimate only';
+    if (funds.every((f) => f.dataMode === 'full_issuer_holdings')) {
+      return 'Full issuer holdings';
+    }
+    return 'mixed local/live';
+  }, [dataMode, funds]);
+
+  const unmappedHoldings = useMemo(
+    () =>
+      funds.flatMap((fund) =>
+        (fund.unmappedHoldings || []).map((h) => ({
+          ...h,
+          fundTicker: fund.ticker,
+        }))
+      ),
+    [funds]
+  );
+
+  const modeWarning =
+    dataMode === 'fast' || funds.some((f) => f.fallback)
+      ? 'This is a top-25 estimate and may understate overlap/concentration.'
+      : 'Full holdings from issuer source.';
 
   return (
     <div className="min-h-full">
@@ -118,7 +188,7 @@ export default function App() {
             rel="noreferrer"
             className="text-xs text-slate-500 hover:text-slate-300"
           >
-            data: FMP {funds[0]?.source?.startsWith('fixture') ? '(demo fixtures)' : ''}
+            data: {dataSourceLabel}
           </a>
         </div>
       </header>
@@ -133,10 +203,17 @@ export default function App() {
             onRemove={removeTicker}
             onWeight={setWeight}
             onEqualize={equalize}
+            isEqualWeighted={isEqualWeighted}
             redundantThreshold={redundantThreshold}
             setRedundantThreshold={setRedundantThreshold}
             concThreshold={concThreshold}
             setConcThreshold={setConcThreshold}
+            dataMode={dataMode}
+            setDataMode={changeDataMode}
+            matchMode={matchMode}
+            setMatchMode={setMatchMode}
+            onRefresh={() => reloadFunds(dataMode, true)}
+            refreshing={refreshing}
             loadingTicker={loadingTicker}
             error={error}
             freshestAsOf={freshestAsOf}
@@ -151,12 +228,22 @@ export default function App() {
             </div>
           ) : (
             <>
+              <div
+                className={`rounded-lg border px-4 py-3 text-sm ${
+                  dataMode === 'fast' || funds.some((f) => f.fallback)
+                    ? 'border-amber-500/30 bg-amber-500/5 text-amber-200'
+                    : 'border-emerald-500/30 bg-emerald-500/5 text-emerald-200'
+                }`}
+              >
+                {modeWarning}
+              </div>
               <SummaryCards
                 effective={eff}
                 topHolding={conc.top}
                 mostRedundant={mostRedundant}
                 concThreshold={concThreshold / 100}
                 flaggedCount={conc.flagged.length}
+                matchMode={matchMode}
               />
               <UniqueExposure
                 rows={uniqueRows}
@@ -169,7 +256,9 @@ export default function App() {
                 funds={funds}
                 fundIndex={fundIndex}
                 concThreshold={concThreshold / 100}
+                matchMode={matchMode}
               />
+              <UnmappedHoldings rows={unmappedHoldings} />
               <p className="text-[11px] leading-relaxed text-slate-600">
                 Weighted overlap = Σ min(weightₐ, weight_b) over shared holdings.
                 Unique exposure = share of a fund's weight beyond what the others

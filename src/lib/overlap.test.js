@@ -10,6 +10,8 @@ import {
   jaccard,
   uniqueExposure,
   uniqueExposureForAll,
+  weightedOverlapWithOptions,
+  blendWithOptions,
   effectiveHoldings,
   concentration,
 } from './overlap.js';
@@ -116,6 +118,21 @@ describe('weightedOverlap', () => {
   });
 });
 
+describe('issuer-level matching', () => {
+  it('keeps GOOG and GOOGL separate at ticker level but combines them at issuer level', () => {
+    const goog = {
+      ticker: 'GOOG_FUND',
+      holdings: [{ ticker: 'GOOG', name: 'Alphabet Inc Class C', weight: 0.4 }],
+    };
+    const googl = {
+      ticker: 'GOOGL_FUND',
+      holdings: [{ ticker: 'GOOGL', name: 'Alphabet Inc Class A', weight: 0.3 }],
+    };
+    approx(weightedOverlap(goog, googl), 0);
+    approx(weightedOverlapWithOptions(goog, googl, { matchMode: 'issuer' }), 0.3);
+  });
+});
+
 describe('jaccard', () => {
   it('A vs B = 2 shared / 4 union = 0.5', () => {
     approx(jaccard(A, B), 0.5);
@@ -198,6 +215,13 @@ describe('blend', () => {
   it('blended weights sum to 1 for full funds', () => {
     const out = blend([A, B], [1, 1]);
     approx(out.reduce((a, b) => a + b.weight, 0), 1);
+  });
+
+  it('blended_weight = portfolio_weight x holding_weight summed across funds', () => {
+    const out = blendWithOptions([A, B], [3, 1], { matchMode: 'ticker' });
+    const aapl = out.find((r) => r.key === 'AAPL');
+    // A is 75% portfolio weight, B is 25%: .75*.5 + .25*.4 = .475
+    approx(aapl.weight, 0.475);
   });
 });
 

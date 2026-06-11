@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { pct, heat } from '../lib/format.js';
+import { WEIGHTED_OVERLAP_LABEL } from '../lib/uiLabels.js';
 
 // Pairwise overlap heatmap. Toggle between weighted overlap (Σ min) and
 // Jaccard (shared names / union).
@@ -22,7 +23,7 @@ export default function OverlapMatrix({ matrix }) {
         <h2 className="text-sm font-semibold">Pairwise overlap</h2>
         <div className="flex gap-1 rounded-md border border-slate-700 p-0.5 text-xs">
           <Toggle on={mode === 'weighted'} onClick={() => setMode('weighted')}>
-            Weighted
+            {WEIGHTED_OVERLAP_LABEL}
           </Toggle>
           <Toggle on={mode === 'jaccard'} onClick={() => setMode('jaccard')}>
             Jaccard

@@ -3,7 +3,7 @@ import { pct, fundColor } from '../lib/format.js';
 
 // Blended holdings table: every name in the combined portfolio, with a stacked
 // contributor bar showing which funds supply it. Sortable, concentration-aware.
-export default function BlendTable({ blended, funds, fundIndex, concThreshold }) {
+export default function BlendTable({ blended, funds, fundIndex, concThreshold, matchMode }) {
   const [sort, setSort] = useState({ key: 'weight', dir: 'desc' });
   const [showAll, setShowAll] = useState(false);
 
@@ -49,7 +49,9 @@ export default function BlendTable({ blended, funds, fundIndex, concThreshold })
     <section className="rounded-lg border border-slate-800 bg-slate-900/40 p-4">
       <div className="flex items-baseline justify-between">
         <h2 className="text-sm font-semibold">Blended portfolio</h2>
-        <span className="text-xs text-slate-500">{rows.length} positions</span>
+        <span className="text-xs text-slate-500">
+          {rows.length} {matchMode === 'issuer' ? 'issuers' : 'positions'}
+        </span>
       </div>
 
       <div className="mt-3 overflow-x-auto">

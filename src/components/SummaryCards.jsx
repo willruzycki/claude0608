@@ -16,13 +16,14 @@ function Card({ label, value, sub, tone = 'default' }) {
   );
 }
 
-export default function SummaryCards({ effective, topHolding, mostRedundant, concThreshold, flaggedCount }) {
+export default function SummaryCards({ effective, topHolding, mostRedundant, concThreshold, flaggedCount, matchMode }) {
+  const levelLabel = matchMode === 'issuer' ? 'issuer' : 'ticker';
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Card
         label="Effective holdings"
         value={num(effective.effective, 1)}
-        sub={`${effective.count} distinct names`}
+        sub={`${effective.count} distinct ${levelLabel}s`}
       />
       <Card
         label="Largest position"
@@ -33,7 +34,7 @@ export default function SummaryCards({ effective, topHolding, mostRedundant, con
       <Card
         label="Names over threshold"
         value={flaggedCount}
-        sub={`> ${pct(concThreshold, 0)} single-name`}
+        sub={`> ${pct(concThreshold, 0)} ${levelLabel}-level`}
         tone={flaggedCount > 0 ? 'warn' : 'default'}
       />
       <Card

@@ -11,6 +11,25 @@
 
 export const OTHER_KEY = '__OTHER__';
 
+export function normalizeTicker(ticker) {
+  const value = String(ticker || '').toUpperCase().trim();
+  const compact = value.replace(/[$\s]/g, '').replace('-', '.').replace('/', '.');
+  if (['BRK.B', 'BRKB', 'BRK.B.'].includes(compact)) return 'BRK.B';
+  return value.replace('$', '') || '';
+}
+
+export function issuerKeyForHolding(holding = {}) {
+  const ticker = normalizeTicker(holding.ticker || holding.holding_ticker);
+  const name = normalizeName(holding.name || holding.holding_name);
+  if (ticker === 'GOOG' || ticker === 'GOOGL' || name.includes('ALPHABET')) {
+    return 'issuer:ALPHABET';
+  }
+  if (ticker === 'BRK.A' || ticker === 'BRK.B' || name.includes('BERKSHIRE HATHAWAY')) {
+    return 'issuer:BERKSHIRE HATHAWAY';
+  }
+  return `issuer:${ticker || name}`;
+}
+
 // Strip corporate suffixes / punctuation so "Apple Inc." and "APPLE INC"
 // collapse to the same key when a ticker is missing (bonds, some intl names).
 export function normalizeName(name) {
@@ -26,14 +45,27 @@ export function normalizeName(name) {
 // Assign a stable join key to each holding and collapse duplicates
 // (multiple lots / share classes) by summing their weights.
 //   matchedBy: 'ticker' | 'name' | 'other'
-export function keyHoldings(holdings = []) {
+export function keyHoldings(holdings = [], { matchMode = 'ticker' } = {}) {
   const byKey = new Map();
   for (const h of holdings) {
-    const ticker = h.ticker ? String(h.ticker).toUpperCase().trim() : '';
-    const normName = normalizeName(h.name);
+    const excluded = h.excluded || h.holding_type === 'non_equity_or_unmapped';
+    const ticker = normalizeTicker(h.ticker || h.holding_ticker);
+    const normName = normalizeName(h.name || h.holding_name);
     let key;
     let matchedBy;
-    if (ticker && ticker !== '-' && ticker !== 'N/A') {
+    if (excluded) {
+      key = OTHER_KEY;
+      matchedBy = 'other';
+    } else if (matchMode === 'issuer') {
+      key = h.issuerKey || issuerKeyForHolding(h);
+      matchedBy = 'issuer';
+    } else if (h.cusip) {
+      key = `cusip:${String(h.cusip).toUpperCase().trim()}`;
+      matchedBy = 'cusip';
+    } else if (h.isin) {
+      key = `isin:${String(h.isin).toUpperCase().trim()}`;
+      matchedBy = 'isin';
+    } else if (ticker && ticker !== '-' && ticker !== 'N/A') {
       key = ticker;
       matchedBy = 'ticker';
     } else if (normName) {
@@ -51,9 +83,12 @@ export function keyHoldings(holdings = []) {
       byKey.set(key, {
         key,
         ticker: ticker || null,
-        name: h.name || (matchedBy === 'other' ? 'Other / Unclassified' : ''),
+        name: h.name || h.holding_name || (matchedBy === 'other' ? 'Other / Unclassified' : ''),
         weight,
         matchedBy,
+        cusip: h.cusip || null,
+        isin: h.isin || null,
+        issuerKey: h.issuerKey || issuerKeyForHolding(h),
       });
     }
   }
@@ -61,9 +96,9 @@ export function keyHoldings(holdings = []) {
 }
 
 // Weight map of identifiable holdings only (key -> weight). Excludes OTHER.
-function identifiedWeightMap(fund) {
+function identifiedWeightMap(fund, options = {}) {
   const map = new Map();
-  for (const h of keyHoldings(fund.holdings)) {
+  for (const h of keyHoldings(fund.holdings, options)) {
     if (h.matchedBy === 'other') continue;
     map.set(h.key, (map.get(h.key) || 0) + h.weight);
   }
@@ -73,8 +108,12 @@ function identifiedWeightMap(fund) {
 // Total identifiable weight (sum over non-OTHER holdings). This is the
 // denominator we trust; the gap vs 1.0 is "coverage we don't have".
 export function identifiedWeight(fund) {
+  return identifiedWeightWithOptions(fund);
+}
+
+export function identifiedWeightWithOptions(fund, options = {}) {
   let total = 0;
-  for (const w of identifiedWeightMap(fund).values()) total += w;
+  for (const w of identifiedWeightMap(fund, options).values()) total += w;
   return total;
 }
 
@@ -98,11 +137,15 @@ export function normalizeWeights(weights = []) {
 // fundWeights are normalized internally. Returns rows sorted by combined
 // weight desc, each carrying a per-fund contribution breakdown.
 export function blend(funds, fundWeights) {
+  return blendWithOptions(funds, fundWeights);
+}
+
+export function blendWithOptions(funds, fundWeights, options = {}) {
   const w = normalizeWeights(fundWeights);
   const byKey = new Map();
   funds.forEach((fund, i) => {
     const portW = w[i] || 0;
-    for (const h of keyHoldings(fund.holdings)) {
+    for (const h of keyHoldings(fund.holdings, options)) {
       const contributed = portW * h.weight;
       if (contributed === 0) continue;
       const row = byKey.get(h.key) || {
@@ -126,8 +169,12 @@ export function blend(funds, fundWeights) {
 // identifiable holdings. Result is a fraction in [0, 1]; bounded above by
 // min(coverageA, coverageB).
 export function weightedOverlap(fundA, fundB) {
-  const a = identifiedWeightMap(fundA);
-  const b = identifiedWeightMap(fundB);
+  return weightedOverlapWithOptions(fundA, fundB);
+}
+
+export function weightedOverlapWithOptions(fundA, fundB, options = {}) {
+  const a = identifiedWeightMap(fundA, options);
+  const b = identifiedWeightMap(fundB, options);
   // iterate the smaller map
   const [small, large] = a.size <= b.size ? [a, b] : [b, a];
   let sum = 0;
@@ -141,8 +188,12 @@ export function weightedOverlap(fundA, fundB) {
 // Jaccard similarity on the holding NAME sets (unweighted):
 // |A ∩ B| / |A ∪ B| over identifiable keys.
 export function jaccard(fundA, fundB) {
-  const a = new Set(identifiedWeightMap(fundA).keys());
-  const b = new Set(identifiedWeightMap(fundB).keys());
+  return jaccardWithOptions(fundA, fundB);
+}
+
+export function jaccardWithOptions(fundA, fundB, options = {}) {
+  const a = new Set(identifiedWeightMap(fundA, options).keys());
+  const b = new Set(identifiedWeightMap(fundB, options).keys());
   if (a.size === 0 && b.size === 0) return 0;
   let inter = 0;
   for (const k of a) if (b.has(k)) inter++;
@@ -157,12 +208,16 @@ export function jaccard(fundA, fundB) {
 // Returns absolute unique weight, the target's identifiable total, and the
 // fraction unique/total. With no other funds, everything is unique.
 export function uniqueExposure(target, otherFunds, otherWeights) {
-  const t = identifiedWeightMap(target);
+  return uniqueExposureWithOptions(target, otherFunds, otherWeights);
+}
+
+export function uniqueExposureWithOptions(target, otherFunds, otherWeights, options = {}) {
+  const t = identifiedWeightMap(target, options);
   const total = [...t.values()].reduce((a, b) => a + b, 0);
   if (!otherFunds || otherFunds.length === 0) {
     return { unique: total, total, fraction: total > 0 ? 1 : 0 };
   }
-  const rest = blend(otherFunds, otherWeights);
+  const rest = blendWithOptions(otherFunds, otherWeights, options);
   const restMap = new Map();
   for (const r of rest) {
     if (r.matchedBy === 'other') continue;
@@ -180,11 +235,15 @@ export function uniqueExposure(target, otherFunds, otherWeights) {
 // others, blended at their relative weights. `redundantThreshold` is a
 // fraction (e.g. 0.15) — funds adding less unique exposure are flagged.
 export function uniqueExposureForAll(funds, fundWeights, redundantThreshold = 0.15) {
+  return uniqueExposureForAllWithOptions(funds, fundWeights, redundantThreshold);
+}
+
+export function uniqueExposureForAllWithOptions(funds, fundWeights, redundantThreshold = 0.15, options = {}) {
   const w = normalizeWeights(fundWeights);
   return funds.map((fund, i) => {
     const others = funds.filter((_, j) => j !== i);
     const otherWeights = w.filter((_, j) => j !== i);
-    const ue = uniqueExposure(fund, others, otherWeights);
+    const ue = uniqueExposureWithOptions(fund, others, otherWeights, options);
     return {
       ticker: fund.ticker,
       ...ue,
@@ -195,17 +254,21 @@ export function uniqueExposureForAll(funds, fundWeights, redundantThreshold = 0.
 
 // Full pairwise matrices for weighted overlap and Jaccard.
 export function overlapMatrix(funds) {
+  return overlapMatrixWithOptions(funds);
+}
+
+export function overlapMatrixWithOptions(funds, options = {}) {
   const n = funds.length;
   const weighted = Array.from({ length: n }, () => new Array(n).fill(0));
   const jac = Array.from({ length: n }, () => new Array(n).fill(0));
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < n; j++) {
       if (i === j) {
-        weighted[i][j] = identifiedWeight(funds[i]);
+        weighted[i][j] = identifiedWeightWithOptions(funds[i], options);
         jac[i][j] = 1;
       } else {
-        weighted[i][j] = weightedOverlap(funds[i], funds[j]);
-        jac[i][j] = jaccard(funds[i], funds[j]);
+        weighted[i][j] = weightedOverlapWithOptions(funds[i], funds[j], options);
+        jac[i][j] = jaccardWithOptions(funds[i], funds[j], options);
       }
     }
   }

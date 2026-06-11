@@ -2,6 +2,9 @@ node_modules
 dist
 .env
 .env.local
+.fmp-cache
 .vercel
 .DS_Store
 *.log
+__pycache__
+*.timestamp-*.mjs
